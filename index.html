@@ -44,6 +44,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #name,#codein{width:100%;height:54px;border-radius:14px;border:0;background:#fff;color:var(--ink);padding:0 16px;font-size:19px;-webkit-user-select:text;user-select:text}
 #home .btn{width:100%;margin-top:14px}
 #joinbox{margin-top:14px}
+#online{display:flex;align-items:center;justify-content:center;text-decoration:none;margin:0 0 20px!important}
+#invite a{color:var(--blu);font-weight:700}
 .note{font-size:15px;margin:14px 0 0;text-align:center}
 #invited{background:#a4161a;border-radius:14px;padding:14px 16px;margin-bottom:16px;text-align:center}
 
@@ -190,6 +192,7 @@ body:not(.ing) #toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
     <div id="fan" aria-hidden="true"></div>
     <h1>Última<br>Carta</h1>
     <div id="invited" hidden></div>
+    <a id="online" class="btn dark" target="_blank" rel="noopener" hidden>Jogar cada um no seu celular</a>
     <label for="name">Seu nome</label>
     <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done">
     <div id="homebtns">
@@ -892,7 +895,7 @@ function PeerHost(code, on) {
   };
 }
 function PeerJoin(code, on) {
-  var peer, conn, dead = false, timer, last = 0, beat;
+  var peer, conn, dead = false, timer, last = 0, beat, tries = 0, linked = false;
   function again(ms) { if (dead) return; clearTimeout(timer); timer = setTimeout(open, ms); }
   function open() {
     if (dead) return;
@@ -900,18 +903,19 @@ function PeerJoin(code, on) {
     var mine = peer = new Peer(peerOpts()); conn = null; last = Date.now();
     mine.on('open', function () {
       if (dead || mine !== peer) return;
+      on.lost(tries > 1 ? 'blocked' : 'found'); tries++;
       var c = conn = mine.connect(PREFIX + code, { reliable: true, serialization: 'json' });
-      c.on('open', function () { if (c !== conn) return; last = Date.now(); on.open(); });
+      c.on('open', function () { if (c !== conn) return; last = Date.now(); linked = true; tries = 0; on.open(); });
       c.on('data', function (m) { if (c === conn) { last = Date.now(); if (m.t !== 'o') on.msg(m); } });
       c.on('close', function () { if (c === conn) { on.lost(); again(800); } });
     });
-    mine.on('error', function (e) { if (dead || mine !== peer) return; on.lost(e.type); again(e.type === 'peer-unavailable' ? 2500 : 3500); });
+    mine.on('error', function (e) { if (dead || mine !== peer) return; if (e.type === 'peer-unavailable') tries = 0; on.lost(e.type); again(e.type === 'peer-unavailable' ? 2500 : 3500); });
   }
   needPeer().then(open, function () { on.lost('off'); });
   beat = setInterval(function () {
     if (dead) return;
     if (conn && conn.open) { try { conn.send({ t: 'p' }); } catch (e) { } }
-    if (Date.now() - last > 14000) { on.lost(); open(); }
+    if (Date.now() - last > (linked && conn && conn.open ? 14000 : 20000)) { if (linked) on.lost(); open(); }
   }, 4000);
   return {
     send: function (m) { try { if (conn && conn.open) conn.send(m); } catch (e) { } },
@@ -978,6 +982,7 @@ function Host(name, saved) {
   if (!UC.MODES[this.mode]) this.mode = 'classic';
   if (saved) { this.code = saved.code; this.mode = saved.mode; this.rules = saved.rules; this.people = saved.people; this.g = saved.g; this.botsAuto = false; this.people[0].n = name; this.people.forEach(function (p) { if (p.k === 'net') { p.on = false; p.away = Date.now(); } }); }
   this.links = new Map();
+  if (window.BroadcastChannel) try { this.tabs = new BroadcastChannel('uc.mesa'); this.tabs.postMessage(this.code); this.tabs.onmessage = function (e) { if (e.data === H.code) H.stepDown(); }; } catch (e) { }
   var on = {
     status: function (s) { H.net = s; UI.lobbyChanged(); },
     gone: function (c) { var p = H.links.get(c); H.links.delete(c); if (p && p.c === c) { p.c = null; p.on = false; p.away = Date.now(); H.lobby(); H.tick(); } },
@@ -1058,7 +1063,8 @@ Host.prototype = {
     var H = this; clearTimeout(this.S);
     this.S = setTimeout(function () { if (H.closed) return; LS.set('mode', H.mode); LS.set('rules', H.rules); LS.set('host', { at: Date.now(), code: H.code, mode: H.mode, rules: H.rules, g: H.g, people: H.people.map(function (p) { return { tk: p.tk, n: p.n, k: p.k }; }) }); }, 250);
   },
-  close: function () { var H = this; this.closed = true; clearTimeout(this.T); clearTimeout(this.S); clearInterval(this.reap); this.people.forEach(function (p) { if (p.c) H.wire.send(p.c, { t: 'end' }); }); LS.del('host'); setTimeout(function () { H.wire.close(); }, 300); }
+  stepDown: function () { this.closed = true; clearTimeout(this.T); clearTimeout(this.S); clearInterval(this.reap); this.tabs.close(); this.wire.close(); UI.movedTab(); },
+  close: function () { var H = this; this.closed = true; if (this.tabs) this.tabs.close(); clearTimeout(this.T); clearTimeout(this.S); clearInterval(this.reap); this.people.forEach(function (p) { if (p.c) H.wire.send(p.c, { t: 'end' }); }); LS.del('host'); setTimeout(function () { H.wire.close(); }, 300); }
 };
 
 /* ---- quem entrou pelo link ---- */
@@ -1079,7 +1085,7 @@ Guest.prototype = { act: function (a) { this.wire.send({ t: 'a', a: a }); }, clo
 <script>
 /* ===== Tela ===== */
 var ARTIFACT_URL = 'https://claude.ai/artifact/262GE9f6sNAATLtH7P5Vgo'; // endereço deste artefato, para o QR quando a página roda dentro do Claude
-var ONLINE_URL = '';   // endereço da versão aberta a todos (GitHub Pages)
+var ONLINE_URL = 'https://rabrunos.github.io/ultima-carta/';   // endereço da versão aberta a todos (GitHub Pages)
 
 var MODE = {
   classic: { n: 'Clássico', d: 'O de sempre: pula, inverte, +2 e coringa +4.', bg: '#a4161a', show: ['r7', 'wD4'] },
@@ -1139,6 +1145,7 @@ var UI = {
   home: function () {
     var f = $('fan'), cs = ['b3', 'yR', 'wD4', 'g8', 'r7'], U = this; f.innerHTML = '';
     cs.forEach(function (c, i) { var d = el('card'); d.style.backgroundImage = Cards.url(c); d.style.transform = 'rotate(' + (i - 2) * 15 + 'deg)'; f.appendChild(d); if (U.fx && d.animate) d.animate([{ transform: 'translateY(60px) rotate(0deg)' }, { transform: 'rotate(' + (i - 2) * 15 + 'deg)' }], { duration: 420, delay: 120, easing: 'cubic-bezier(.2,.9,.3,1.2)', fill: 'backwards' }); });
+    $('online').hidden = !(IN_CLAUDE && ONLINE_URL); $('online').href = ONLINE_URL;
     $('name').value = LS.get('name') || '';
     var h = LS.get('host'), j = LS.get('join'), fresh = function (x) { return x && Date.now() - x.at < 864e5; };
     $('resume').hidden = !(fresh(h) || fresh(j)); this.resumeWhat = fresh(h) && (!fresh(j) || h.at > j.at) ? 'host' : 'join';
@@ -1157,10 +1164,11 @@ var UI = {
   reset: function () { this.info = null; this.cur = null; this.last = 0; this.gid = 0; this.q = []; this.hand.forEach(function (o) { o.el.remove(); }); this.hand.clear(); this.thrown = null; $('fx').innerHTML = ''; $('pile').innerHTML = ''; $('net').hidden = true; this.closeAll(); },
   leave: function () { var h = this.host, g = this.guest; this.host = this.guest = null; if (h) h.close(); if (g) g.close(); this.reset(); if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { } this.invite(null); this.home(); },
   kicked: function (t) { if (!this.guest) return; this.guest = null; this.reset(); this.home(); this.toast(t); },
+  movedTab: function () { if (!this.host) return; this.host = null; this.reset(); this.home(); this.toast('A mesa continua na outra aba'); },
   link: function (ok, why) {
     if (!this.guest) return; var o = $('net'); this.linked = ok;
     if (ok) { o.hidden = true; clearTimeout(this.lt); return; }
-    var t = why === 'peer-unavailable' ? 'Mesa não encontrada. Quem abriu precisa estar com a página aberta.' : why === 'none' ? 'Dentro do Claude, só entra na mesa quem foi convidado por e-mail e está com a conta aberta.' : why === 'off' ? 'Sem internet para conectar.' : this.info ? 'Conexão caiu. Voltando para a mesa…' : 'Entrando na mesa…';
+    var t = why === 'peer-unavailable' ? 'Mesa não encontrada. Quem abriu precisa estar com a página aberta.' : why === 'none' ? 'Dentro do Claude, só entra na mesa quem foi convidado por e-mail e está com a conta aberta.' : why === 'off' ? 'Sem internet para conectar.' : why === 'network' || why === 'server-error' || why === 'socket-error' ? 'Não consegui falar com o servidor que liga os celulares. Tentando de novo…' : why === 'found' ? 'Ligando os celulares…' : why === 'blocked' ? 'As redes não deixaram os celulares se ligarem. Coloquem todos no mesmo Wi-Fi. Tentando de novo…' : this.info ? 'Conexão caiu. Voltando para a mesa…' : 'Entrando na mesa…';
     o.textContent = t; o.hidden = false;
   },
   invite: function (code) {
@@ -1205,7 +1213,7 @@ var UI = {
       box.innerHTML = '<div><h3>' + (st === 'off' ? 'Sem internet' : 'Jogue neste celular') + '</h3><p>' + (st === 'off' ? 'Para chamar gente em outros celulares, conecte e abra a mesa de novo. ' : 'Quem abre esta página por link público não consegue se ligar a outros celulares dentro do Claude. ') + 'Você pode jogar contra robôs ou passando o celular.' + (st === 'none' && ONLINE_URL ? ' Para cada um no seu, abra a <a href="' + ONLINE_URL + '" target="_blank" rel="noopener">mesa online</a>.' : '') + '</p></div>';
       return;
     }
-    box.innerHTML = '<div id="qr"></div><div><h3>Chame a galera</h3><p>' + (IN_CLAUDE ? 'Aqui só entra quem tem conta Claude e recebeu seu convite por e-mail.' : 'Aponte a câmera ou mande o link.') + '</p><p class="link">' + esc(this.url().replace(/^https?:\/\//, '')).replace(/(&#35;|#)(mesa-\w+)$/, ' <b>#$2</b>') + '</p><button class="btn" data-do="share">Compartilhar</button></div>';
+    box.innerHTML = '<div id="qr"></div><div><h3>Chame a galera</h3><p>' + (IN_CLAUDE ? 'Aqui só entra quem tem conta Claude e recebeu seu convite por e-mail. Para qualquer pessoa entrar, use a <a href="' + ONLINE_URL + '" target="_blank" rel="noopener">versão online</a>.' : st === 'wait' ? 'Colocando a mesa no ar…' : 'Aponte a câmera ou mande o link.') + '</p><p class="link">' + esc(this.url().replace(/^https?:\/\//, '')).replace(/(&#35;|#)(mesa-\w+)$/, ' <b>#$2</b>') + '</p><button class="btn" data-do="share">Compartilhar</button></div>';
     var q = box.querySelector('#qr');
     (window.qrcode ? Promise.resolve() : loadLib('qrcode.js', 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js')).then(function () {
       var c = qrcode(0, 'M'); c.addData(U.url()); c.make(); q.innerHTML = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
