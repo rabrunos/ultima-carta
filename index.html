@@ -48,7 +48,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #invited{background:#a4161a;border-radius:14px;padding:14px 16px;margin-bottom:16px;text-align:center}
 
 #invite .link b{white-space:nowrap}
-#home claude-share{margin-right:8px;--claude-color:#fff;--claude-background:rgba(0,0,0,.24);--claude-height:46px;--claude-radius:23px}
 
 /* mesa antes de começar */
 #lobby{background:#123f97;display:flex;flex-direction:column}
@@ -186,7 +185,7 @@ body:not(.ing) #toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 </head>
 <body>
 <main id="home" class="scr">
-  <div class="top"><claude-share></claude-share><button class="ico" data-do="settings" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button></div>
+  <div class="top"><button class="ico" data-do="settings" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button></div>
   <div class="in">
     <div id="fan" aria-hidden="true"></div>
     <h1>Última<br>Carta</h1>
@@ -1127,6 +1126,16 @@ var UI = {
     try { navigator.wakeLock.request('screen').then(function (l) { U.wl = l; l.addEventListener('release', function () { U.wl = null; }); }, function () { }); } catch (e) { }
   },
 
+  /* --- tela cheia: esconde as barras do Claude e do navegador (precisa de um toque; iPhone não deixa) --- */
+  canFull: function () { var d = document; return !!((d.fullscreenEnabled || d.webkitFullscreenEnabled) && (d.documentElement.requestFullscreen || d.documentElement.webkitRequestFullscreen)) && !(window.matchMedia && matchMedia('(display-mode:standalone)').matches); },
+  isFull: function () { return !!(document.fullscreenElement || document.webkitFullscreenElement); },
+  full: function (on) {
+    if (!this.canFull() || on === this.isFull()) return; var d = document, e = d.documentElement, r;
+    try { r = on ? (e.requestFullscreen ? e.requestFullscreen({ navigationUI: 'hide' }) : e.webkitRequestFullscreen()) : (d.exitFullscreen || d.webkitExitFullscreen).call(d); if (r && r.catch) r.catch(function () { }); } catch (x) { }
+  },
+  wantFull: function () { var w = LS.get('full'); return w === null ? !!(window.matchMedia && matchMedia('(pointer:coarse)').matches) : w; },
+  fullRow: function () { return this.canFull() ? this.sw('full', this.isFull(), 'Tela cheia', '') : ''; },
+
   home: function () {
     var f = $('fan'), cs = ['b3', 'yR', 'wD4', 'g8', 'r7'], U = this; f.innerHTML = '';
     cs.forEach(function (c, i) { var d = el('card'); d.style.backgroundImage = Cards.url(c); d.style.transform = 'rotate(' + (i - 2) * 15 + 'deg)'; f.appendChild(d); if (U.fx && d.animate) d.animate([{ transform: 'translateY(60px) rotate(0deg)' }, { transform: 'rotate(' + (i - 2) * 15 + 'deg)' }], { duration: 420, delay: 120, easing: 'cubic-bezier(.2,.9,.3,1.2)', fill: 'backwards' }); });
@@ -1215,11 +1224,11 @@ var UI = {
   sw: function (k, on, t, d) { return '<div class="row"><div><b>' + t + '</b>' + (d ? '<small>' + d + '</small>' : '') + '</div><button class="sw" role="switch" data-do="' + k + '" aria-checked="' + !!on + '" aria-label="' + t + '"></button></div>'; },
   settings: function () {
     this.sheetName = 'settings';
-    this.sheet('Ajustes', this.sw('snd', this.snd, 'Sons', '') + '<div class="row"><div><b>Efeitos</b><small>Em celular mais simples, use Leves ou Desligados.</small></div><select data-set="fx" aria-label="Efeitos">' + [[2, 'Completos'], [1, 'Leves'], [0, 'Desligados']].map(function (o) { return '<option value="' + o[0] + '"' + (UI.fx === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>');
+    this.sheet('Ajustes', this.fullRow() + this.sw('snd', this.snd, 'Sons', '') + '<div class="row"><div><b>Efeitos</b><small>Em celular mais simples, use Leves ou Desligados.</small></div><select data-set="fx" aria-label="Efeitos">' + [[2, 'Completos'], [1, 'Leves'], [0, 'Desligados']].map(function (o) { return '<option value="' + o[0] + '"' + (UI.fx === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>');
   },
   menu: function () {
     this.sheetName = 'menu'; var H = this.host;
-    this.sheet('Pausa', '<div id="invite2"></div>' + this.sw('snd', this.snd, 'Sons', '') + '<div class="row"><div><b>Efeitos</b></div><select data-set="fx" aria-label="Efeitos">' + [[2, 'Completos'], [1, 'Leves'], [0, 'Desligados']].map(function (o) { return '<option value="' + o[0] + '"' + (UI.fx === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div><button class="btn ghost" data-do="share">Compartilhar link da mesa</button><button class="btn ghost" data-do="cards">Ver o que cada carta faz</button><button class="btn red" data-do="leave">' + (H ? 'Fechar a mesa' : 'Sair da mesa') + '</button>');
+    this.sheet('Pausa', this.fullRow() + this.sw('snd', this.snd, 'Sons', '') + '<div class="row"><div><b>Efeitos</b></div><select data-set="fx" aria-label="Efeitos">' + [[2, 'Completos'], [1, 'Leves'], [0, 'Desligados']].map(function (o) { return '<option value="' + o[0] + '"' + (UI.fx === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div><button class="btn ghost" data-do="share">Compartilhar link da mesa</button><button class="btn ghost" data-do="cards">Ver o que cada carta faz</button><button class="btn red" data-do="leave">' + (H ? 'Fechar a mesa' : 'Sair da mesa') + '</button>');
     if (H && (H.net === 'none' || H.net === 'off')) $('sheet').querySelector('[data-do=share]').hidden = true;
   },
   rulesList: function (m) {
@@ -1576,6 +1585,7 @@ var UI = {
 
 /* ---- botões ---- */
 var DO = {
+  full: function (b) { var on = !UI.isFull(); LS.set('full', on); UI.full(on); b.setAttribute('aria-checked', on); },
   install: function () { var e = UI.installer; if (!e) return; UI.installer = null; $('install').hidden = true; e.prompt(); },
   open: function () { UI.open(); }, joinshow: function () { $('joinbox').hidden = false; $('codein').focus(); }, join: function () { UI.join(UI.incode || $('codein').value); },
   resume: function () { if (UI.resumeWhat === 'host') UI.open(LS.get('host')); else { var j = LS.get('join'); UI.join(j.code, j.n); } },
@@ -1597,7 +1607,7 @@ UI.ready = function () { return !this.acting && !this.choosing && !this.busy; };
 function setRule(k, x) { var H = UI.host, m = H.mode, r = H.rules[m] = H.rules[m] || {}; if (x === UC.MODES[m].rules[k]) delete r[k]; else r[k] = x; if (!Object.keys(r).length) delete H.rules[m]; H.lobby(); UI.rules(); }
 document.addEventListener('click', function (e) {
   var t = e.target.closest('[data-t]'); if (t && UI.tgtDone) { Sound.p('pick'); return UI.tgtDone(+t.dataset.t); }
-  var b = e.target.closest('[data-do]'); if (b && DO[b.dataset.do]) { Sound.p('pick'); DO[b.dataset.do](b); return; }
+  var b = e.target.closest('[data-do]'); if (b && DO[b.dataset.do]) { Sound.p('pick'); if (/^(open|join|resume|start)$/.test(b.dataset.do) && UI.wantFull()) UI.full(true); DO[b.dataset.do](b); return; }
   if (e.target.id === 'sheet') DO.closesheet();
 });
 document.addEventListener('change', function (e) {
@@ -1610,6 +1620,7 @@ $('fab').addEventListener('click', function () { var q = +this.dataset.q; this.h
 document.addEventListener('pointerdown', function () { Sound.init(); }, true);
 $('name').addEventListener('keydown', function (e) { if (e.key === 'Enter') { this.blur(); if (UI.incode) DO.join(); } });
 $('codein').addEventListener('keydown', function (e) { if (e.key === 'Enter') DO.join(); });
+['fullscreenchange', 'webkitfullscreenchange'].forEach(function (n) { document.addEventListener(n, function () { var b = document.querySelector('[data-do=full]'); if (b) b.setAttribute('aria-checked', UI.isFull()); }); });
 document.addEventListener('contextmenu', function (e) { if (UI.scr === 'game') e.preventDefault(); });
 window.addEventListener('resize', function () { if (UI.scr === 'game' && UI.cur) { UI.layout(true); if (!UI.busy) UI.renderHand(UI.cur); } });
 document.addEventListener('visibilitychange', function () { if (document.hidden) return; UI.awake(); var w = UI.host ? UI.host.wire : UI.guest && UI.guest.wire; if (w) w.wake(); if (UI.guest) UI.guest.wire.send({ t: 'hi', tk: TOKEN, n: LS.get('name') || 'Convidado' }); });
